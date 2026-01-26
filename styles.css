@@ -438,6 +438,18 @@ footer{
   padding:16px;
   box-shadow: var(--shadow);
 }
+.student-modal--wide{
+  width:min(760px, 96vw);
+}
+#studentPaymentsModal table{
+  width:100%;
+  table-layout:fixed;
+}
+#studentPaymentsModal th,
+#studentPaymentsModal td{
+  white-space:normal;
+  word-break:break-word;
+}
 .student-modal::backdrop{
   background: rgba(0,0,0,.6);
   backdrop-filter: blur(6px);

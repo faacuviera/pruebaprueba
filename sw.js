@@ -1,4 +1,4 @@
-const CACHE_NAME = "xa-cache-v99";
+const CACHE_NAME = "xa-cache-v100";
 const ASSETS = [
   "./",
   "./index.html",
