@@ -257,6 +257,24 @@
     </div>
     <div class="row">
       <div>
+        <label>Alumno (opcional)</label>
+        <select id="inAlumnoId">
+          <option value="">— Sin alumno / General —</option>
+        </select>
+      </div>
+      <div>
+        <label>Tipo</label>
+        <select id="inCategoria">
+          <option value="Mercadería">Mercadería</option>
+          <option value="Clase privada">Clase privada</option>
+          <option value="Evento">Evento</option>
+          <option value="Inscripción">Inscripción</option>
+          <option value="Otro" selected>Otro</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div>
         <label>Qué pagó</label>
         <input id="inConcepto" placeholder="Ej: CUOTA / EXAMEN / UNIFORME"/>
       </div>
@@ -537,7 +555,32 @@
     <dl class="student-modal__list" data-student-body></dl>
   </div>
   <div class="student-modal__actions">
+    <button type="button" class="ghost" data-student-payments>Pagos</button>
     <button type="button" class="ghost" data-student-close>Cerrar</button>
+  </div>
+</dialog>
+
+<dialog id="studentPaymentsModal" class="student-modal" aria-labelledby="studentPaymentsModalTitle">
+  <div class="student-modal__header">
+    <h3 id="studentPaymentsModalTitle" data-student-payments-title>Pagos del mes —</h3>
+    <button type="button" class="ghost" data-student-payments-close>Cerrar</button>
+  </div>
+  <div class="student-modal__body">
+    <div class="row">
+      <div class="tag" data-student-payments-total-pagado>Total pagado: $ 0</div>
+      <div class="tag" data-student-payments-total-pendiente>Total pendiente: $ 0</div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Tipo</th><th>Concepto</th><th>Monto</th><th>Estado</th><th>Fecha</th>
+          </tr>
+        </thead>
+        <tbody data-student-payments-body></tbody>
+      </table>
+    </div>
+    <div class="small" data-student-payments-empty></div>
   </div>
 </dialog>
 
