@@ -245,16 +245,26 @@
     <button type="button" class="ghost" data-add-ingreso-close>Cerrar</button>
   </div>
   <div class="student-modal__body">
+    <div>
+      <label>Alumno</label>
+      <select id="inAlumnoId" required>
+        <option value="" disabled selected>Seleccioná un alumno</option>
+      </select>
+    </div>
     <div class="row">
-      <div>
-        <label>Alumno</label>
-        <select id="inAlumnoId" required>
-          <option value="" disabled selected>Seleccioná un alumno</option>
-        </select>
-      </div>
       <div>
         <label>Fecha</label>
         <input id="inFecha" type="date" required/>
+      </div>
+      <div>
+        <label>Tipo</label>
+        <select id="inCategoria">
+          <option value="Mercadería">Mercadería</option>
+          <option value="Clase privada">Clase privada</option>
+          <option value="Evento">Evento</option>
+          <option value="Inscripción">Inscripción</option>
+          <option value="Otro" selected>Otro</option>
+        </select>
       </div>
     </div>
     <div class="row">
@@ -556,7 +566,7 @@
   </div>
 </dialog>
 
-<dialog id="studentPaymentsModal" class="student-modal" aria-labelledby="studentPaymentsModalTitle">
+<dialog id="studentPaymentsModal" class="student-modal student-modal--wide" aria-labelledby="studentPaymentsModalTitle">
   <div class="student-modal__header">
     <h3 id="studentPaymentsModalTitle" data-student-payments-title>Pagos del mes —</h3>
     <button type="button" class="ghost" data-student-payments-close>Cerrar</button>
