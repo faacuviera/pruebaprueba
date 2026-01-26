@@ -52,6 +52,25 @@ let cloudSaveTimer = null;
 let appStarted = false;
 let currentUserId = null;
 
+function createAlumnoId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return String(Date.now()) + Math.random().toString(16).slice(2);
+}
+
+function normalizeName(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function resolveAlumnoMatchKey(alumno) {
+  return normalizeName(alumno?.nombre || "");
+}
+
 function showSoftBanner(message) {
   const host = document.getElementById("appAlerts");
   if (!host || !message) return;
@@ -237,6 +256,14 @@ function getActive() {
     inventario: []
   };
 
+  let alumnosChanged = false;
+  store[id].alumnos = (store[id].alumnos || []).map((alumno) => {
+    if (alumno?.id) return alumno;
+    alumnosChanged = true;
+    return { ...alumno, id: createAlumnoId() };
+  });
+  if (alumnosChanged) xaSave(store);
+
   const tplName = getTemplateName(state?.templates?.find((t) => t.id === id)) || store[id].name || id;
   if (tplName) {
     store[id].name = tplName;
@@ -286,8 +313,10 @@ function ensurecxc(active){
   if (!Array.isArray(active.cxc)) active.cxc = [];
 }
 
-function addCuotaPendiente(active, alumno) {
+function addCuotaPendiente(active, alumno, options = {}) {
   if (!active || !alumno) return;
+
+  if (!alumno.id) alumno.id = createAlumnoId();
 
   active.cxc ??= [];
   const estado = String(alumno.estado || "Activo").trim().toLowerCase();
@@ -295,10 +324,20 @@ function addCuotaPendiente(active, alumno) {
     const status = String(value || "").trim().toLowerCase();
     return status === "pendiente" || status === "vencido";
   };
+  const templateId = options.templateId || state.activeTemplateId || getActiveId();
+  const templateName = options.templateName || getActiveTemplateName();
+  const cuotaConcepto = String(alumno.cuotaNombre || alumno.conceptoCuota || "Cuota").trim() || "Cuota";
+  const alumnoKey = resolveAlumnoMatchKey(alumno);
+  const matchesAlumno = (cxc) => {
+    const cAlumnoId = String(cxc?.alumnoId || "").trim();
+    if (cAlumnoId) return cAlumnoId === String(alumno.id);
+    const cNombre = normalizeName(cxc?.alumnoNombre || cxc?.nombre || "");
+    return alumnoKey && cNombre === alumnoKey;
+  };
 
   if (estado !== "activo") {
     active.cxc = active.cxc.filter(c =>
-      String(c.alumnoId || "") !== String(alumno.id) ||
+      !matchesAlumno(c) ||
       !isPendingStatus(c.estado)
     );
     return;
@@ -306,7 +345,7 @@ function addCuotaPendiente(active, alumno) {
 
   let pendingSeen = false;
   active.cxc = active.cxc.reduce((acc, c) => {
-    const isAlumno = String(c.alumnoId || "") === String(alumno.id);
+    const isAlumno = matchesAlumno(c);
     const isPending = isPendingStatus(c.estado);
     if (!isAlumno || !isPending) {
       acc.push(c);
@@ -318,7 +357,13 @@ function addCuotaPendiente(active, alumno) {
       ...c,
       nombre: alumno.nombre || "",
       monto: Number(alumno.cuota || 0),
-      alumnoId: alumno.id
+      alumnoId: alumno.id,
+      alumnoNombre: alumno.nombre || "",
+      templateId,
+      mes: templateName,
+      categoria: "Cuota",
+      tipo: "Cuota",
+      concepto: c.concepto || cuotaConcepto
     });
     return acc;
   }, []);
@@ -327,7 +372,7 @@ function addCuotaPendiente(active, alumno) {
 
   // evitar duplicar cuotas pendientes para el mismo alumno
   const existe = active.cxc.some(c =>
-    String(c.alumnoId || "") === String(alumno.id) &&
+    matchesAlumno(c) &&
     String(c.estado || "").toLowerCase() !== "pagado"
   );
 
@@ -335,13 +380,18 @@ function addCuotaPendiente(active, alumno) {
 
   active.cxc.push({
     id: "cxc_" + uid(),
-   vence: venceDia10ISO(),
+    vence: venceDia10ISO(),
     nombre: alumno.nombre || "",
-    concepto: "Cuota mensual",
+    concepto: cuotaConcepto,
     monto: Number(alumno.cuota || 0),
     estado: "Pendiente",
     notas: "",
-    alumnoId: alumno.id
+    alumnoId: alumno.id,
+    alumnoNombre: alumno.nombre || "",
+    templateId,
+    mes: templateName,
+    categoria: "Cuota",
+    tipo: "Cuota"
   });
 }
 
@@ -718,6 +768,7 @@ async function init(){
   wireActions();
   setupInlineEditHotkeys();
   initStudentModal();
+  initStudentPaymentsModal();
   initAddAlumnoModal();
   initAddIngresoModal();
   initAddGastoModal();
@@ -1826,6 +1877,9 @@ function loadIngreso(id){
   $("inMedio").value=r.medio||"Efectivo";
   $("inEstado").value=r.estado||"Pagado";
   $("inNotas").value=r.notas||"";
+  updateIngresoAlumnoOptions(r.alumnoId || "", r.alumnoNombre || r.nombre || "");
+  if ($("inAlumnoId")) $("inAlumnoId").value = r.alumnoId || "";
+  if ($("inCategoria")) $("inCategoria").value = r.categoria || r.tipo || "Otro";
   $("addIngresoBtn").dataset.editId=id;
   $("addIngresoBtn").textContent="Actualizar ingreso";
   runFinanceValidation("ingresos");
@@ -1835,9 +1889,50 @@ function clearIngresoForm(){
   $("inFecha").value=todayISO();
   $("inMedio").value="Efectivo";
   $("inEstado").value="Pagado";
+  if ($("inCategoria")) $("inCategoria").value = "Otro";
+  updateIngresoAlumnoOptions("");
+  if ($("inAlumnoId")) $("inAlumnoId").value = "";
   delete $("addIngresoBtn").dataset.editId;
   $("addIngresoBtn").textContent="Guardar ingreso";
   runFinanceValidation("ingresos");
+}
+
+function updateIngresoAlumnoOptions(selectedId = "", selectedName = "") {
+  const select = $("inAlumnoId");
+  if (!select) return;
+
+  const alumnos = (getActive().alumnos || [])
+    .slice()
+    .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", { sensitivity: "base" }));
+
+  select.innerHTML = "";
+
+  const emptyOption = document.createElement("option");
+  emptyOption.value = "";
+  emptyOption.textContent = "— Sin alumno / General —";
+  select.appendChild(emptyOption);
+
+  let hasSelected = false;
+
+  alumnos.forEach((alumno) => {
+    if (!alumno?.id) return;
+    const option = document.createElement("option");
+    option.value = alumno.id;
+    option.textContent = alumno.nombre || "Sin nombre";
+    select.appendChild(option);
+    if (selectedId && String(alumno.id) === String(selectedId)) {
+      hasSelected = true;
+    }
+  });
+
+  if (selectedId && !hasSelected) {
+    const option = document.createElement("option");
+    option.value = selectedId;
+    option.textContent = selectedName || "Alumno";
+    select.appendChild(option);
+  }
+
+  select.value = selectedId || "";
 }
 function loadGasto(id){
   const r = (state.active.gastos || []).find(x => x.id === id);
@@ -2013,6 +2108,8 @@ function markCxcPaid(id) {
   active.cxc[idx].pagadoEn = todayISO();
 
   // crear ingreso automático
+  const templateId = state.activeTemplateId || getActiveId();
+  const templateName = getActiveTemplateName();
   active.ingresos.push({
     id: "ing_" + uid(),
     fecha: todayISO(),
@@ -2022,7 +2119,15 @@ function markCxcPaid(id) {
     medio: "Efectivo",
     estado: "Pagado",
     origen: "CXC",
-    refId: active.cxc[idx].id
+    refId: active.cxc[idx].id,
+    alumnoId: active.cxc[idx].alumnoId || null,
+    alumnoNombre: active.cxc[idx].alumnoNombre || active.cxc[idx].nombre || "",
+    categoria: "Cuota",
+    tipo: "Cuota",
+    source: "cxc",
+    sourceId: active.cxc[idx].id,
+    templateId,
+    mes: templateName
   });
 
   // persistir y refrescar UI
@@ -2152,6 +2257,12 @@ function wireActions(){
     $("addIngresoBtn").addEventListener("click", async()=>{
       const { hasError, values } = runFinanceValidation("ingresos");
       if (hasError) return;
+      const alumnoId = $("inAlumnoId")?.value || "";
+      const alumnos = getActive().alumnos || [];
+      const alumnoMatch = alumnoId ? alumnos.find((item) => String(item.id) === String(alumnoId)) : null;
+      const alumnoNombre = alumnoMatch?.nombre || $("inAlumnoId")?.selectedOptions?.[0]?.textContent || "";
+      const templateId = state.activeTemplateId || getActiveId();
+      const templateName = getActiveTemplateName();
       const data={
         id: $("addIngresoBtn").dataset.editId || uid(),
         nombre: values.nombre || "",
@@ -2160,7 +2271,12 @@ function wireActions(){
         monto: values.monto ?? 0,
         medio: $("inMedio").value,
         estado: $("inEstado").value,
-        notas: $("inNotas").value.trim()
+        notas: $("inNotas").value.trim(),
+        categoria: $("inCategoria")?.value || "Otro",
+        alumnoId: alumnoId || null,
+        alumnoNombre: alumnoId ? alumnoNombre : "",
+        templateId,
+        mes: templateName
       };
       upsert("ingresos", data, $("addIngresoBtn").dataset.editId);
       await persistActive();
@@ -2328,7 +2444,7 @@ function wireActions(){
 
       // 4) generar CxC nuevas para TODOS los alumnos
       for (const a of monthData.alumnos) {
-        addCuotaPendiente(monthData, a);
+        addCuotaPendiente(monthData, a, { templateId: newTpl.id, templateName: newTpl.name });
       }
 
       // 5) guardar data del nuevo mes en xa_store_v1 bajo el id de la NUEVA plantilla
@@ -2601,9 +2717,9 @@ async function importBackup(e){
 }
 
 const CSV_IMPORT_HEADERS = {
-  ingresos: ["fecha", "nombre", "concepto", "monto", "medio", "estado", "notas"],
+  ingresos: ["fecha", "nombre", "concepto", "monto", "medio", "estado", "notas", "categoria", "alumnoId", "alumnoNombre", "templateId", "mes", "source", "sourceId", "tipo"],
   gastos: ["fecha", "concepto", "categoria", "monto", "notas"],
-  cxc: ["vence", "nombre", "concepto", "monto", "estado", "notas"],
+  cxc: ["vence", "nombre", "concepto", "monto", "estado", "notas", "alumnoId", "alumnoNombre", "templateId", "mes", "categoria", "tipo"],
   cxp: ["vence", "proveedor", "concepto", "monto", "estado", "notas"],
   inventario: ["categoria", "producto", "stock", "minimo", "costo"]
 };
@@ -2659,7 +2775,15 @@ function buildCsvRecord(listName, raw) {
       monto: parseCsvNumber(raw.monto),
       medio: value("medio"),
       estado: value("estado") || "Pagado",
-      notas: value("notas")
+      notas: value("notas"),
+      categoria: value("categoria"),
+      alumnoId: value("alumnoId") || null,
+      alumnoNombre: value("alumnoNombre"),
+      templateId: value("templateId"),
+      mes: value("mes"),
+      source: value("source"),
+      sourceId: value("sourceId"),
+      tipo: value("tipo")
     };
   }
 
@@ -2689,7 +2813,13 @@ function buildCsvRecord(listName, raw) {
       concepto,
       monto: parseCsvNumber(raw.monto),
       estado: value("estado") || "Pendiente",
-      notas: value("notas")
+      notas: value("notas"),
+      alumnoId: value("alumnoId") || null,
+      alumnoNombre: value("alumnoNombre"),
+      templateId: value("templateId"),
+      mes: value("mes"),
+      categoria: value("categoria"),
+      tipo: value("tipo")
     };
   }
 
@@ -2771,9 +2901,9 @@ function exportCSV(listName){
   const t = state.active;
   const rows = (t[listName]||[]);
   let headers=[];
-  if(listName==="ingresos") headers=["fecha","nombre","concepto","monto","medio","estado","notas"];
+  if(listName==="ingresos") headers=["fecha","nombre","concepto","monto","medio","estado","notas","categoria","alumnoId","alumnoNombre","templateId","mes","source","sourceId","tipo"];
   if(listName==="gastos") headers=["fecha","concepto","categoria","monto","notas"];
-  if(listName==="cxc") headers=["vence","nombre","concepto","monto","estado","notas"];
+  if(listName==="cxc") headers=["vence","nombre","concepto","monto","estado","notas","alumnoId","alumnoNombre","templateId","mes","categoria","tipo"];
   if(listName==="cxp") headers=["vence","proveedor","concepto","monto","estado","notas"];
   if(listName==="inventario") headers=["categoria","producto","stock","minimo","costo"];
   const csv = toCSV(rows, headers);
@@ -2784,9 +2914,9 @@ async function exportAllZip(){
   // Build a zip in-browser using CompressionStream if available; fallback to multiple downloads.
   const t = state.active;
   const files = [
-    {name:`ingresos.csv`, data: toCSV(t.ingresos||[], ["fecha","nombre","concepto","monto","medio","estado","notas"])},
+    {name:`ingresos.csv`, data: toCSV(t.ingresos||[], ["fecha","nombre","concepto","monto","medio","estado","notas","categoria","alumnoId","alumnoNombre","templateId","mes","source","sourceId","tipo"])},
     {name:`egresos.csv`, data: toCSV(t.gastos||[], ["fecha","concepto","categoria","monto","notas"])},
-    {name:`cxc.csv`, data: toCSV(t.cxc||[], ["vence","nombre","concepto","monto","estado","notas"])},
+    {name:`cxc.csv`, data: toCSV(t.cxc||[], ["vence","nombre","concepto","monto","estado","notas","alumnoId","alumnoNombre","templateId","mes","categoria","tipo"])},
     {name:`cxp.csv`, data: toCSV(t.cxp||[], ["vence","proveedor","concepto","monto","estado","notas"])},
     {name:`inventario.csv`, data: toCSV(t.inventario||[], ["categoria","producto","stock","minimo","costo"])},
   ];
@@ -2957,6 +3087,21 @@ let studentModalState = {
   titleEl: null,
   bodyEl: null,
   closeBtn: null,
+  paymentsBtn: null,
+  handleEscape: null
+};
+
+let studentPaymentsModalState = {
+  supported: false,
+  dialog: null,
+  overlay: null,
+  container: null,
+  titleEl: null,
+  bodyEl: null,
+  emptyEl: null,
+  totalPagadoEl: null,
+  totalPendienteEl: null,
+  closeBtn: null,
   handleEscape: null
 };
 
@@ -3051,6 +3196,7 @@ function initStudentModal() {
   const titleEl = container.querySelector("[data-student-title]");
   const bodyEl = container.querySelector("[data-student-body]");
   const closeBtn = container.querySelector("[data-student-close]");
+  const paymentsBtn = container.querySelector("[data-student-payments]");
 
   studentModalState = {
     supported: supportsDialog,
@@ -3060,6 +3206,7 @@ function initStudentModal() {
     titleEl,
     bodyEl,
     closeBtn,
+    paymentsBtn,
     handleEscape: null
   };
 
@@ -3070,6 +3217,9 @@ function initStudentModal() {
   studentModalState.handleEscape = handleEscape;
 
   closeBtn?.addEventListener("click", closeStudentModal);
+  paymentsBtn?.addEventListener("click", () => {
+    if (state.selectedAlumno) openStudentPaymentsModal(state.selectedAlumno);
+  });
 
   if (supportsDialog) {
     dialog.addEventListener("click", (event) => {
@@ -3083,6 +3233,221 @@ function initStudentModal() {
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) closeStudentModal();
     });
+  }
+}
+
+function initStudentPaymentsModal() {
+  const dialog = document.getElementById("studentPaymentsModal");
+  if (!dialog) return;
+
+  const supportsDialog = typeof HTMLDialogElement === "function" && typeof dialog.showModal === "function";
+  let container = dialog;
+  let overlay = null;
+
+  if (!supportsDialog) {
+    overlay = document.createElement("div");
+    overlay.className = "student-modal-overlay";
+    overlay.hidden = true;
+
+    const fallback = document.createElement("div");
+    fallback.className = "student-modal student-modal--fallback";
+    fallback.setAttribute("role", "dialog");
+    fallback.setAttribute("aria-modal", "true");
+
+    while (dialog.firstChild) {
+      fallback.appendChild(dialog.firstChild);
+    }
+
+    overlay.appendChild(fallback);
+    dialog.replaceWith(overlay);
+
+    container = fallback;
+  }
+
+  const titleEl = container.querySelector("[data-student-payments-title]");
+  const bodyEl = container.querySelector("[data-student-payments-body]");
+  const emptyEl = container.querySelector("[data-student-payments-empty]");
+  const totalPagadoEl = container.querySelector("[data-student-payments-total-pagado]");
+  const totalPendienteEl = container.querySelector("[data-student-payments-total-pendiente]");
+  const closeBtn = container.querySelector("[data-student-payments-close]");
+
+  studentPaymentsModalState = {
+    supported: supportsDialog,
+    dialog,
+    overlay,
+    container,
+    titleEl,
+    bodyEl,
+    emptyEl,
+    totalPagadoEl,
+    totalPendienteEl,
+    closeBtn,
+    handleEscape: null
+  };
+
+  const handleEscape = (event) => {
+    if (event.key === "Escape") closeStudentPaymentsModal();
+  };
+
+  studentPaymentsModalState.handleEscape = handleEscape;
+
+  closeBtn?.addEventListener("click", closeStudentPaymentsModal);
+
+  if (supportsDialog) {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeStudentPaymentsModal();
+    });
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeStudentPaymentsModal();
+    });
+  } else if (overlay) {
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) closeStudentPaymentsModal();
+    });
+  }
+}
+
+function isIngresoFromCxc(ingreso) {
+  return ingreso?.source === "cxc" || ingreso?.sourceId || ingreso?.origen === "CXC" || ingreso?.refId;
+}
+
+function recordMatchesAlumno(record, alumno) {
+  if (!record || !alumno) return false;
+  if (record.alumnoId && alumno.id && String(record.alumnoId) === String(alumno.id)) return true;
+  const key = resolveAlumnoMatchKey(alumno);
+  if (!key) return false;
+  const name = record.alumnoNombre || record.nombre || record.cliente || record.alumno || "";
+  return normalizeName(name) === key;
+}
+
+function collectAlumnoPayments(alumno) {
+  const active = state.active ?? getActive();
+  const templateId = state.activeTemplateId || getActiveId();
+
+  const cxcMatches = (active.cxc || []).filter((cxc) => {
+    if (cxc.templateId && String(cxc.templateId) !== String(templateId)) return false;
+    return recordMatchesAlumno(cxc, alumno);
+  });
+
+  const ingresosMatches = (active.ingresos || []).filter((ingreso) => {
+    if (ingreso.templateId && String(ingreso.templateId) !== String(templateId)) return false;
+    if (isIngresoFromCxc(ingreso)) return false;
+    return recordMatchesAlumno(ingreso, alumno);
+  });
+
+  const items = [];
+  let totalPagado = 0;
+  let totalPendiente = 0;
+
+  cxcMatches.forEach((cxc) => {
+    const isPaid = String(cxc.estado || "").toLowerCase() === "pagado";
+    const monto = Number(cxc.monto || 0);
+    const estado = cxc.estado || (isPaid ? "Pagado" : "Pendiente");
+    const fecha = cxc.pagadoEn || cxc.vence || "";
+
+    items.push({
+      tipo: "Cuota",
+      concepto: cxc.concepto || "Cuota",
+      monto,
+      estado,
+      fecha
+    });
+
+    if (isPaid) totalPagado += monto;
+    else totalPendiente += monto;
+  });
+
+  ingresosMatches.forEach((ingreso) => {
+    const monto = Number(ingreso.monto || 0);
+    const estado = ingreso.estado || "Pagado";
+    const isPaid = String(estado).toLowerCase() === "pagado";
+
+    items.push({
+      tipo: ingreso.categoria || ingreso.tipo || "Otro",
+      concepto: ingreso.concepto || "",
+      monto,
+      estado,
+      fecha: ingreso.fecha || ""
+    });
+
+    if (isPaid) totalPagado += monto;
+  });
+
+  items.sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")));
+
+  return { items, totalPagado, totalPendiente };
+}
+
+function renderStudentPaymentsModal(alumno) {
+  if (!studentPaymentsModalState?.bodyEl || !studentPaymentsModalState?.titleEl) return;
+
+  const templateName = getActiveTemplateName();
+  const fullName = String(alumno?.nombre || "").trim();
+
+  studentPaymentsModalState.titleEl.textContent = `Pagos del mes — ${templateName || "Plantilla activa"}`;
+
+  const { items, totalPagado, totalPendiente } = collectAlumnoPayments(alumno);
+  const tbody = studentPaymentsModalState.bodyEl;
+
+  tbody.innerHTML = "";
+
+  items.forEach((item) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${escAttr(item.tipo || "")}</td>
+      <td>${escAttr(item.concepto || "")}</td>
+      <td>${money(item.monto || 0)}</td>
+      <td>${escAttr(item.estado || "")}</td>
+      <td>${escAttr(item.fecha || "")}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  if (studentPaymentsModalState.totalPagadoEl) {
+    studentPaymentsModalState.totalPagadoEl.textContent = `Total pagado: ${money(totalPagado || 0)}`;
+  }
+  if (studentPaymentsModalState.totalPendienteEl) {
+    studentPaymentsModalState.totalPendienteEl.textContent = `Total pendiente: ${money(totalPendiente || 0)}`;
+  }
+
+  if (studentPaymentsModalState.emptyEl) {
+    if (!items.length) {
+      studentPaymentsModalState.emptyEl.textContent = fullName
+        ? `No hay pagos registrados para ${fullName} en el mes activo.`
+        : "No hay pagos registrados para este alumno en el mes activo.";
+    } else {
+      studentPaymentsModalState.emptyEl.textContent = "";
+    }
+  }
+}
+
+function openStudentPaymentsModal(alumno) {
+  if (!studentPaymentsModalState?.container || !alumno) return;
+
+  renderStudentPaymentsModal(alumno);
+
+  if (studentPaymentsModalState.supported) {
+    if (!studentPaymentsModalState.dialog.open) studentPaymentsModalState.dialog.showModal();
+    return;
+  }
+
+  if (studentPaymentsModalState.overlay) {
+    studentPaymentsModalState.overlay.hidden = false;
+    document.body.classList.add("modal-open");
+    document.addEventListener("keydown", studentPaymentsModalState.handleEscape);
+  }
+}
+
+function closeStudentPaymentsModal() {
+  if (!studentPaymentsModalState?.container) return;
+
+  if (studentPaymentsModalState.supported && studentPaymentsModalState.dialog?.open) {
+    studentPaymentsModalState.dialog.close();
+  } else if (studentPaymentsModalState.overlay) {
+    studentPaymentsModalState.overlay.hidden = true;
+    document.body.classList.remove("modal-open");
+    document.removeEventListener("keydown", studentPaymentsModalState.handleEscape);
   }
 }
 
@@ -3255,6 +3620,7 @@ function openAddIngresoModal({ title } = {}) {
   if (!addIngresoModalState?.container) return;
 
   setAddIngresoModalTitle(title);
+  updateIngresoAlumnoOptions($("inAlumnoId")?.value || "");
 
   if (addIngresoModalState.supported) {
     if (!addIngresoModalState.dialog.open) addIngresoModalState.dialog.showModal();
@@ -3904,7 +4270,7 @@ function renderAlumnos(){
 
 function addOrUpdateAlumno(){
   const active = getActive();
-  const id = $("addAlumnoBtn").dataset.editId || uid();
+  const id = $("addAlumnoBtn").dataset.editId || createAlumnoId();
   const cuota = requireMontoValue($("alCuota").value, "la cuota del alumno");
   if (cuota === null) return;
 
