@@ -247,8 +247,10 @@
   <div class="student-modal__body">
     <div class="row">
       <div>
-        <label>Nombre (quien pagó)</label>
-        <input id="inNombre" placeholder="Ej: Lucía Suárez"/>
+        <label>Alumno</label>
+        <select id="inAlumnoId" required>
+          <option value="" disabled selected>Seleccioná un alumno</option>
+        </select>
       </div>
       <div>
         <label>Fecha</label>
@@ -256,12 +258,6 @@
       </div>
     </div>
     <div class="row">
-      <div>
-        <label>Alumno (opcional)</label>
-        <select id="inAlumnoId">
-          <option value="">— Sin alumno / General —</option>
-        </select>
-      </div>
       <div>
         <label>Tipo</label>
         <select id="inCategoria">

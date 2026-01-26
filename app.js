@@ -1079,7 +1079,7 @@ const FINANCE_FIELD_RULES = {
   ingresos: {
     submitId: "addIngresoBtn",
     fields: [
-      { id: "inNombre", key: "nombre", kind: "text", label: "el nombre" },
+      { id: "inAlumnoId", key: "alumnoId", kind: "text", label: "el alumno" },
       { id: "inFecha", key: "fecha", kind: "date", label: "este ingreso" },
       { id: "inConcepto", key: "concepto", kind: "text", label: "el concepto" },
       { id: "inMonto", key: "monto", kind: "amount", label: "este ingreso" }
@@ -1870,7 +1870,6 @@ async function delRow(listName, id) {
 
 function loadIngreso(id){
   const r=(state.active.ingresos||[]).find(x=>x.id===id); if(!r) return;
-  $("inNombre").value=r.nombre||"";
   $("inFecha").value=r.fecha||todayISO();
   $("inConcepto").value=r.concepto||"";
   $("inMonto").value=r.monto||"";
@@ -1885,7 +1884,7 @@ function loadIngreso(id){
   runFinanceValidation("ingresos");
 }
 function clearIngresoForm(){
-  ["inNombre","inConcepto","inMonto","inNotas"].forEach(id=>$(id).value="");
+  ["inConcepto","inMonto","inNotas"].forEach(id=>$(id).value="");
   $("inFecha").value=todayISO();
   $("inMedio").value="Efectivo";
   $("inEstado").value="Pagado";
@@ -1909,7 +1908,9 @@ function updateIngresoAlumnoOptions(selectedId = "", selectedName = "") {
 
   const emptyOption = document.createElement("option");
   emptyOption.value = "";
-  emptyOption.textContent = "— Sin alumno / General —";
+  emptyOption.textContent = "Seleccioná un alumno";
+  emptyOption.disabled = true;
+  emptyOption.selected = true;
   select.appendChild(emptyOption);
 
   let hasSelected = false;
@@ -2265,7 +2266,7 @@ function wireActions(){
       const templateName = getActiveTemplateName();
       const data={
         id: $("addIngresoBtn").dataset.editId || uid(),
-        nombre: values.nombre || "",
+        nombre: alumnoNombre || "",
         fecha: values.fecha || todayISO(),
         concepto: values.concepto || "",
         monto: values.monto ?? 0,
